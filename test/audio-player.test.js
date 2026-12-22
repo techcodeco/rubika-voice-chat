@@ -97,3 +97,83 @@ test('AudioPlayer exposes track lifecycle, queue state, and persistent playback 
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('AudioPlayer decodes an in-memory Buffer without creating an audio file', { skip: !ffmpegAvailable }, async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-player-buffer-'));
+  const wav = path.join(dir, 'buffer-source.wav');
+  const generated = spawnSync('ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-y',
+    '-f', 'lavfi', '-i', 'sine=frequency=520:duration=0.3:sample_rate=48000',
+    '-ac', '1', '-ar', '48000', wav,
+  ]);
+  assert.equal(generated.status, 0);
+
+  const buffer = await fs.readFile(wav);
+  const player = new AudioPlayer({ source: { onData() {} }, ffmpegPath: 'ffmpeg', frameMs: 10 });
+  let decodedFrames = 0;
+  player.on('audio-frame', frame => { if (frame.hasAudio) decodedFrames += 1; });
+
+  try {
+    const ended = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Buffer playback did not finish')), 5000);
+      player.once('track-finished', event => { clearTimeout(timeout); resolve(event); });
+      player.once('error', error => { clearTimeout(timeout); reject(error); });
+    });
+
+    await player.play(buffer, { name: 'memory-tone.wav' });
+    await player.seek(0.05);
+    await player.setSpeed(1.1);
+    const event = await ended;
+
+    assert.equal(event.sourceType, 'buffer');
+    assert.equal(event.file, 'memory-tone.wav');
+    assert.ok(decodedFrames >= 15, `expected decoded PCM frames, got ${decodedFrames}`);
+  } finally {
+    await player.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('AudioPlayer decodes a Node.js Readable stream and rejects replay-only controls', { skip: !ffmpegAvailable }, async () => {
+  const { Readable } = require('node:stream');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'voice-player-stream-'));
+  const wav = path.join(dir, 'stream-source.wav');
+  const generated = spawnSync('ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-y',
+    '-f', 'lavfi', '-i', 'sine=frequency=620:duration=0.35:sample_rate=48000',
+    '-ac', '1', '-ar', '48000', wav,
+  ]);
+  assert.equal(generated.status, 0);
+
+  const buffer = await fs.readFile(wav);
+  const pieces = [
+    buffer.subarray(0, 4096),
+    buffer.subarray(4096, 12000),
+    buffer.subarray(12000, 19000),
+    buffer.subarray(19000),
+  ];
+  const input = Readable.from(pieces);
+  const player = new AudioPlayer({ source: { onData() {} }, ffmpegPath: 'ffmpeg', frameMs: 10 });
+  let decodedFrames = 0;
+  player.on('audio-frame', frame => { if (frame.hasAudio) decodedFrames += 1; });
+
+  try {
+    const ended = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Readable stream playback did not finish')), 5000);
+      player.once('track-finished', event => { clearTimeout(timeout); resolve(event); });
+      player.once('error', error => { clearTimeout(timeout); reject(error); });
+    });
+
+    await player.play(input, { name: 'stream-tone' });
+    await assert.rejects(player.seek(1), /Seeking is not supported/);
+    await assert.rejects(player.setSpeed(1.25), /Changing playback speed is not supported/);
+
+    const event = await ended;
+    assert.equal(event.sourceType, 'stream');
+    assert.equal(event.file, 'stream-tone');
+    assert.ok(decodedFrames >= 15, `expected decoded PCM frames, got ${decodedFrames}`);
+  } finally {
+    await player.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="مستندات Rubika Voice 1.5.3؛ اتصال تک‌ویس‌چت، پخش موسیقی و ضبط ترکیبی کل صدای Voice Chat روبیکا."
+      content="مستندات Rubika Voice 1.6.0؛ اتصال تک‌ویس‌چت، پخش موسیقی و ضبط ترکیبی کل صدای Voice Chat روبیکا."
     />
     <meta name="theme-color" content="#111827" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
@@ -39,7 +39,7 @@
           پخش موسیقی، کنترل صدا و ضبط ترکیبی تمام صدای ویس‌چت در یک فایل صوتی.
         </p>
         <div class="hero-meta">
-          <span class="version">نسخهٔ مستندات 1.5.3</span
+          <span class="version">نسخهٔ مستندات 1.6.0</span
           ><span>Node.js 22.x</span><span>JavaScript · CommonJS</span>
         </div>
         <div class="hero-actions">
@@ -588,13 +588,60 @@ await client.stopRecording();</code></pre>
             <span>09</span>
             <h2>پخش موسیقی و کنترل صدا</h2>
           </div>
-          <pre><code class="language-javascript">await client.play('./music.mp3');
-client.enqueue('./next.ogg');
+          <p>
+            Player سه نوع ورودی را می‌پذیرد: مسیر فایل، Buffer کامل فایل صوتی و
+            Readable Stream متعلق به Node.js. Buffer و Stream مستقیماً از طریق
+            stdin به FFmpeg داده می‌شوند و فایل موقت روی دیسک ساخته نمی‌شود.
+          </p>
+          <h3>۱. پخش از مسیر فایل</h3>
+          <pre><code class="language-javascript">await client.play('./music.mp3');</code></pre>
+          <h3>۲. پخش از Buffer</h3>
+          <pre><code class="language-javascript">const fs = require('node:fs');
+const audioBuffer = fs.readFileSync('./music.mp3');
+
+await client.play(audioBuffer, {
+  name: 'music.mp3',
+  format: 'mp3'
+});</code></pre>
+          <h3>۳. پخش از Readable Stream</h3>
+          <pre><code class="language-javascript">const fs = require('node:fs');
+const audioStream = fs.createReadStream('./music.mp3');
+
+await client.play(audioStream, {
+  name: 'music.mp3',
+  format: 'mp3'
+});</code></pre>
+          <p>
+            برای اتصال دانلودرهای رویدادمحور، هر <code>part.buffer</code> را
+            به ترتیب اصلی پارت‌ها داخل یک <code>PassThrough</code> از Node.js
+            بنویسید و همان Stream را به <code>client.play()</code> بدهید. اگر
+            تولیدکننده سریع‌تر از پخش داده تولید می‌کند، باید Backpressure
+            مربوط به <code>write()</code> و رویداد <code>drain</code> را با
+            کنترل <code>pause()</code>/<code>resume()</code> تولیدکننده یا یک
+            صف با ظرفیت محدود رعایت کنید؛ در غیر این صورت حافظهٔ مصرفی ممکن است
+            افزایش یابد.
+          </p>
+          <div class="callout info">
+            <b>فرمت ورودی و محدودیت Stream</b>
+            <p>
+              گزینهٔ <code>format</code> اختیاری است و نام demuxer ورودی FFmpeg
+              مانند <code>mp3</code>، <code>wav</code> یا <code>ogg</code> را
+              مشخص می‌کند. در Buffer و Stream، در صورت حذف آن پسوند گزینهٔ
+              <code>name</code> بررسی می‌شود و در غیر این صورت FFmpeg فرمت را
+              تشخیص می‌دهد. Stream یک‌بارمصرف است و <code>seek()</code> یا تغییر
+              سرعتی که به راه‌اندازی دوبارهٔ Decoder نیاز دارد روی آن پشتیبانی
+              نمی‌شود. مسیر فایل و Buffer قابل بازپخش هستند. هنگام توقف، Stream
+              به‌صورت پیش‌فرض unpipe و pause می‌شود؛ با
+              <code>destroyInputOnStop: true</code> Player آن را نیز Destroy
+              می‌کند.
+            </p>
+          </div>
+          <pre><code class="language-javascript">client.enqueue('./next.ogg');
 client.enqueueMany(['./third.wav', './fourth.mp3']);
 
 client.pause();
 client.resume();
-await client.seek(45); // ثانیه
+await client.seek(45); // برای فایل و Buffer
 await client.next();
 await client.previous();
 await client.stop();</code></pre>
@@ -767,10 +814,9 @@ client.clearQueue();</code></pre>
           <h3>پخش موسیقی</h3>
           <div class="api-item">
             <code
-              >play(file: string): Promise&lt;AudioPlayer&gt; · enqueue(file:
-              string): number · enqueueMany(files: string[]): number</code
+              >play(source: string | Buffer | Uint8Array | Readable, options?: { name?: string, format?: string, destroyInputOnStop?: boolean }): Promise&lt;AudioPlayer&gt; · enqueue(source, options?): number · enqueueMany(sources, options?): number</code
             >
-            <p>پخش فوری یا افزودن به صف.</p>
+            <p>پخش یا صف‌گذاری مسیر فایل، Buffer کامل یا Readable Stream. برای Stream، قابلیت seek و تغییر سرعت در دسترس نیست. <code>getQueueDetails()</code> جزئیات نوع ورودی صف را برمی‌گرداند.</p>
           </div>
           <div class="api-item">
             <code
@@ -804,7 +850,7 @@ client.clearQueue();</code></pre>
           </div>
           <div class="api-item">
             <code
-              >getPlaybackStatus() · getQueue() · clearQueue() ·
+              >getPlaybackStatus() · getQueue() · getQueueDetails() · clearQueue() ·
               removeFromQueue(index: number)</code
             >
             <p>وضعیت، صف و مدیریت آیتم‌های صف پخش.</p>
@@ -1192,10 +1238,11 @@ const verboseClient = new VoiceClient('debug-session', {
             <h2>نسخه و همگام‌سازی مستندات</h2>
           </div>
           <p>
-            این مستندات برای نسخهٔ <b>1.5.3</b> نوشته شده‌اند و هم‌زمان با API
+            این مستندات برای نسخهٔ <b>1.6.0</b> نوشته شده‌اند و هم‌زمان با API
             عمومی کتابخانه به‌روزرسانی می‌شوند.
           </p>
           <ul>
+            <li>نسخهٔ 1.6.0: پشتیبانی پخش از مسیر فایل، Buffer و Readable Stream بدون فایل موقت.</li>
             <li>مرجع API عمومی: <code>src/core/voice-client.js</code></li>
             <li>
               مرجع ضبط استریم:
@@ -1229,7 +1276,7 @@ const verboseClient = new VoiceClient('debug-session', {
               >مخزن پروژه</a
             >
           </p>
-          <small>مستندات نسخهٔ 1.5.3</small>
+          <small>مستندات نسخهٔ 1.6.0</small>
         </footer>
       </main>
     </div>

@@ -15,7 +15,14 @@
 
 ---
 
-**نسخه: 1.5.3**
+**نسخه: 1.6.0**
+
+## قابلیت‌های نسخهٔ 1.6.0
+
+- متدهای `play()`، `enqueue()` و `enqueueMany()` علاوه بر مسیر فایل، ورودی `Buffer`، `Uint8Array` و `Readable` متعلق به Node.js را نیز می‌پذیرند.
+- ورودی Buffer و Stream مستقیماً از طریق stdin به FFmpeg داده می‌شود و فایل موقت ساخته نمی‌شود.
+- Stream یک‌بارمصرف است و قابلیت Seek یا تغییر سرعت حین پخش ندارد؛ مسیر فایل و Buffer قابل بازپخش هستند.
+
 
 ## اصلاح نسخهٔ 1.5.2
 
@@ -141,10 +148,30 @@ await client.stopRecording();
 
 گزینه‌های قدیمی `source`، `trackId`، `includeParticipants`، `excludeParticipants` و `participantObjectGuids` پشتیبانی نمی‌شوند؛ ارسال آن‌ها TypeError می‌دهد.
 
-## پخش موسیقی
+## ورودی‌های پخش موسیقی
+
+متدهای پخش روی Voice Chat متصل فعلی کار می‌کنند و سه نوع ورودی دارند: مسیر فایل، `Buffer` کامل فایل صوتی و `Readable` از Node.js. برای Buffer و Stream، داده مستقیماً از stdin به FFmpeg منتقل می‌شود و کتابخانه هیچ فایل موقتی روی دیسک نمی‌سازد.
 
 ```js
+const fs = require("node:fs");
+
+// ۱. مسیر فایل؛ مانند نسخه‌های قبلی
 await client.play("./music.mp3");
+
+// ۲. Buffer کامل فایل صوتی
+const audioBuffer = fs.readFileSync("./music.mp3");
+await client.play(audioBuffer, {
+  name: "music.mp3",
+  format: "mp3",
+});
+
+// ۳. Readable Stream
+const audioStream = fs.createReadStream("./music.mp3");
+await client.play(audioStream, {
+  name: "music.mp3",
+  format: "mp3",
+});
+
 client.enqueue("./next.mp3");
 client.enqueueMany(["./third.ogg", "./fourth.wav"]);
 
@@ -158,7 +185,13 @@ client.setVolume(70);
 await client.stop();
 ```
 
-هیچ متد پخش به `groupGuid` نیاز ندارد؛ عملیات روی ویس‌چت متصل فعلی اجرا می‌شود.
+گزینهٔ `format` اختیاری است و فرمت ورودی FFmpeg را مشخص می‌کند؛ مانند `mp3`، `wav` و `ogg`. در ورودی Buffer و Stream، اگر `format` مشخص نشود، پسوند `name` بررسی می‌شود. در صورت کافی بودن تشخیص خودکار FFmpeg، می‌توان هر دو را حذف کرد.
+
+Stream فقط یک‌بار مصرف می‌شود؛ بنابراین `seek()` و تغییر سرعت هنگام پخش آن پشتیبانی نمی‌شوند. مسیر فایل و Buffer قابل بازپخش هستند و این کنترل‌ها را حفظ می‌کنند. هنگام توقف پخش، به‌صورت پیش‌فرض Stream از FFmpeg جدا و Pause می‌شود اما Destroy نمی‌شود. برای واگذاری مالکیت Stream به Player از `destroyInputOnStop: true` استفاده کنید.
+
+برای اتصال دانلودرهای رویدادمحور، هر `part.buffer` را به ترتیب اصلی پارت‌ها داخل یک `PassThrough` از Node.js بنویسید و همان Stream را به `client.play()` بدهید. اگر تولیدکننده سریع‌تر از پخش داده تولید می‌کند، باید Backpressure مربوط به `write()` و رویداد `drain` را رعایت کند؛ مثلاً با قابلیت‌های `pause()`/`resume()` تولیدکننده یا یک صف با ظرفیت محدود. در غیر این صورت حجم دادهٔ بافرشده می‌تواند در حافظه افزایش یابد.
+
+همچنین می‌توان به‌جای آرگومان جداگانه از شکل `{ source, name, format, destroyInputOnStop }` استفاده کرد. `getQueue()` نام نمایشی ورودی‌ها را برمی‌گرداند و `getQueueDetails()` نوع و فرمت هر ورودی صف را نیز نمایش می‌دهد. هیچ‌یک از متدهای پخش به `groupGuid` نیاز ندارند.
 
 ## رویدادهای مهم ضبط
 

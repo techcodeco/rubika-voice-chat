@@ -15,7 +15,14 @@ A focused Node.js client for joining Rubika Voice Chats, managing participants, 
 
 ---
 
-**Version: 1.5.3**
+**Version: 1.6.0**
+
+## 1.6.0 playback sources
+
+- `play()`, `enqueue()`, and `enqueueMany()` accept a filesystem path, an in-memory `Buffer`/`Uint8Array`, or a Node.js `Readable` stream.
+- Buffer and stream inputs are sent to FFmpeg through stdin; no temporary audio file is created.
+- Readable streams are one-shot inputs and do not support seeking or playback-speed changes. Paths and Buffers are replayable.
+
 
 ## 1.5.2 authentication fix
 
@@ -120,18 +127,39 @@ await client.stopRecording();
 
 Removed recording options include `source`, `trackId`, `includeParticipants`, `excludeParticipants`, and `participantObjectGuids`. Removed public methods include `startParticipantRecording`, `getRemoteTracks`, `getTracksForParticipant`, and `mapAudioTrack`.
 
-## Playback
+## Playback sources
 
-Playback methods operate on the currently joined Voice Chat and do not take a group ID:
+Playback methods operate on the currently joined Voice Chat and accept three input types: a file path, a complete audio `Buffer`/`Uint8Array`, or a Node.js `Readable` stream. Buffer and stream inputs are piped to FFmpeg through stdin; the library does not create temporary files.
 
 ```js
+const fs = require("node:fs");
+const { Readable } = require("node:stream");
+
+// 1. Filesystem path (existing behavior)
 await client.play("./music.mp3");
+
+// 2. A complete encoded audio file in memory
+const audioBuffer = fs.readFileSync("./music.mp3");
+await client.play(audioBuffer, { name: "music.mp3", format: "mp3" });
+
+// 3. A Node.js Readable stream
+const audioStream = fs.createReadStream("./music.mp3");
+await client.play(audioStream, { name: "music.mp3", format: "mp3" });
+
 client.enqueue("./next.mp3");
 client.pause();
 client.resume();
 await client.setSpeed(1.25);
 client.setVolume(70);
 ```
+
+`format` is an optional FFmpeg input-format hint (for example `mp3`, `wav`, or `ogg`). It can also be inferred from `name` for Buffer and stream inputs. FFmpeg normally probes the input automatically, so omit it when auto-detection is sufficient.
+
+A `Readable` stream is consumed once. Seeking and changing playback speed require the source to be replayed, so those operations are not supported while a non-replayable stream is playing. File paths and Buffers are replayable and retain seek/speed support. By default, stopping playback unpipes and pauses a supplied Readable without destroying it; pass `{ destroyInputOnStop: true }` to let the player destroy it when playback is stopped.
+
+When connecting an event-based part downloader, write each downloaded `part.buffer` into a Node.js `PassThrough` in the original part order, then pass that PassThrough to `client.play()`. If the producer can run faster than playback, it must honor the writable stream's `write()`/`drain` backpressure (for example through producer `pause()`/`resume()` controls or a bounded queue); otherwise buffered data can grow in memory.
+
+`play()` and `enqueue()` also accept the descriptor form `{ source, name, format, destroyInputOnStop }`. `getQueue()` returns display names, while `getQueueDetails()` additionally returns each queued source type and format.
 
 ## Graceful shutdown
 

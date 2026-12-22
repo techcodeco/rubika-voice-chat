@@ -708,9 +708,9 @@ class VoiceClient extends EventEmitter {
     return result;
   }
 
-  play(file) { return this._requireRoom().player.play(file); }
-  enqueue(file) { return this._requireRoom().player.enqueue(file); }
-  enqueueMany(files) { return this._requireRoom().player.enqueueMany(files); }
+  play(source, options = {}) { return this._requireRoom().player.play(source, options); }
+  enqueue(source, options = {}) { return this._requireRoom().player.enqueue(source, options); }
+  enqueueMany(sources, options = {}) { return this._requireRoom().player.enqueueMany(sources, options); }
   next() { return this._requireRoom().player.next(); }
   previous() { return this._requireRoom().player.previous(); }
   pause() { return this._requireRoom().player.pause(); }
@@ -736,6 +736,7 @@ class VoiceClient extends EventEmitter {
   setPlaybackVolume(percent) { return this.setVolume(percent); }
   getPlaybackStatus() { return this._requireRoom().player.getState(); }
   getQueue() { return this._requireRoom().player.getQueue(); }
+  getQueueDetails() { return this._requireRoom().player.getQueueDetails(); }
   clearQueue() { return this._requireRoom().player.clearQueue(); }
   removeFromQueue(index) { return this._requireRoom().player.removeFromQueue(index); }
 
